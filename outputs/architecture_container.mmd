@@ -1,0 +1,9 @@
+C4Container
+System_Boundary(review_boundary, "E-commerce Data Platform") {
+  Container(n1, "Event Streaming Platform", "", "Evidence: F002")
+  Container(n2, "Batch Ingestion", "", "Evidence: F003")
+  Container(n3, "Data Integration Layer", "", "Evidence: F002, F003")
+  ContainerDb(n4, "Enterprise Data Lake", "", "Evidence: F004, F005")
+}
+Rel(n1, n3, "Real-time events flow from sources to the Event Streaming Platform, then to the Data Integration Layer, and finally to the Enterprise Data Lake.")
+Rel(n2, n3, "Batch data sources flow to Batch Ingestion, then to the Data Integration Layer, and finally to the Enterprise Data Lake.")

@@ -1,0 +1,6 @@
+langchain-google-genai>=4,<5
+langchain-core>=1,<2
+langgraph>=1,<2
+jsonschema>=4.23,<5
+python-dotenv>=1,<2
+pytest>=8,<10

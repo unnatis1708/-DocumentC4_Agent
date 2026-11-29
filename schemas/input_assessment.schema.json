@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InputAssessment",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "architecture_document": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Input architecture filename."
+        },
+        "standards_document": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Input standards filename."
+        }
+      },
+      "required": [
+        "architecture_document",
+        "standards_document"
+      ]
+    },
+    "assessment_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "sufficient",
+            "needs_clarification"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Brief input completeness summary."
+        }
+      },
+      "required": [
+        "status",
+        "summary"
+      ]
+    },
+    "extracted_facts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      },
+      "minItems": 0
+    },
+    "missing_details": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/gap"
+      },
+      "minItems": 0
+    },
+    "clarifying_questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "metadata",
+    "assessment_summary",
+    "extracted_facts",
+    "missing_details",
+    "clarifying_questions"
+  ],
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "enum": [
+            "architecture",
+            "standards"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Page or section reference assigned by the document loader."
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Verbatim supporting text."
+        }
+      },
+      "required": [
+        "document_id",
+        "location",
+        "excerpt"
+      ]
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fact_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique fact identifier."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "system_overview",
+            "component",
+            "technology",
+            "integration",
+            "data_flow",
+            "security"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Documented entity or topic."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One atomic documented design fact."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Documented source entity for a relationship."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Documented target entity for a relationship."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "fact_id",
+        "category",
+        "subject",
+        "statement",
+        "source",
+        "target",
+        "evidence"
+      ]
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gap_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique gap identifier."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "system_overview",
+            "component",
+            "technology",
+            "integration",
+            "data_flow",
+            "security"
+          ]
+        },
+        "gap_type": {
+          "type": "string",
+          "enum": [
+            "missing",
+            "ambiguous",
+            "contradictory"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What is unknown or unclear, without asserting noncompliance."
+        },
+        "related_fact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Existing fact ID."
+          },
+          "minItems": 0
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "gap_id",
+        "category",
+        "gap_type",
+        "description",
+        "related_fact_ids",
+        "evidence"
+      ]
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique question identifier."
+        },
+        "gap_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Existing gap ID."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Actionable clarification question."
+        }
+      },
+      "required": [
+        "question_id",
+        "gap_id",
+        "question"
+      ]
+    }
+  }
+}
