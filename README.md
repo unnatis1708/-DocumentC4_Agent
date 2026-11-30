@@ -1,6 +1,6 @@
 # Document-to-C4 Architecture Review Agent
 
-A command-line application that turns architecture documentation into an evidence-backed architecture assessment, a best-practice review and C4 diagrams. The project was developed as a technical assessment using Python, Gemini, LangChain and LangGraph.
+A command-line application that turns architecture documentation into an evidence-backed architecture assessment, a best-practice review and C4 diagrams. It uses Python, LangChain and LangGraph with a configurable LLM provider.
 
 ## 1. Overview
 
@@ -9,7 +9,7 @@ Architecture documents often describe the intended design without specifying eve
 - **Agent 1 — Input Review:** extracts documented facts, identifies missing or ambiguous information and prepares clarifying questions.
 - **Agent 2 — Architecture Review:** evaluates the validated facts against the supplied standards, produces findings and recommendations, and generates C4 context and container diagrams.
 
-The application is a sequential, stateful workflow, not a conversational chatbot. It requires no UI, database or vector store. Both agents use the Gemini API; Python handles evidence retrieval, validation and output generation.
+The application is a sequential, stateful workflow, not a conversational chatbot. It requires no UI, database or vector store. Both agents use the provider selected in `.env`; Python handles evidence retrieval, validation and output generation.
 
 ## 2. Architecture and execution flow
 
@@ -39,9 +39,9 @@ LangGraph controls the transitions between agents and their retry paths. Each ag
 | Technology | Responsibility |
 | --- | --- |
 | Python 3.13 | Application runtime, document processing and deterministic output generation |
-| LangChain Core / Google GenAI integration | Model messages and structured Gemini responses |
+| LangChain Core / provider integrations | Model messages and structured responses |
 | LangGraph | State management, conditional routing and bounded retries |
-| Gemini 3.1 Flash Lite | Fact extraction, review reasoning and diagram node selection |
+| Configured LLM | Fact extraction, review reasoning and diagram node selection |
 | JSON Schema / jsonschema | Structural validation and output contracts |
 | python-dotenv | Environment configuration |
 | pytest | Offline unit tests |
@@ -53,8 +53,8 @@ LangGraph controls the transitions between agents and their retry paths. Each ag
 ### Prerequisites
 
 - Docker Desktop running Linux containers (recommended on Windows), or Python 3.13 for local execution.
-- An active Gemini API key and access to the configured model.
-- Internet access to the Gemini API and package repositories during setup.
+- An API key and model access for the configured provider.
+- Internet access to the configured model API and package repositories during setup.
 - Node.js and Mermaid CLI only if performing the optional diagram rendering check.
 
 Use an environment authorized by your organization. The Docker approach avoids depending on Windows-native Python extensions on the host.
@@ -70,9 +70,7 @@ Get-ChildItem
 
 Adjust the path to match the extraction location. All subsequent commands are run from the project root.
 
-### Step 2 — Configure Gemini
-
-Create an API key at [Google AI Studio](https://aistudio.google.com/apikey), or use an existing authorized key.
+### Step 2 — Configure an LLM provider
 
 ```powershell
 Copy-Item .env.example .env
@@ -82,20 +80,25 @@ notepad .env
 Set the following values in `.env`:
 
 ```dotenv
-GOOGLE_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-3.1-flash-lite
+LLM_PROVIDER=google
+LLM_MODEL=gemini-3.1-flash-lite
+LLM_API_KEY=your_api_key_here
+LLM_BASE_URL=
 MAX_INPUT_BYTES=60000
 MAX_OUTPUT_TOKENS=16384
 ```
 
 | Variable | Description |
 | --- | --- |
-| `GOOGLE_API_KEY` | Required Gemini API credential |
-| `GEMINI_MODEL` | Required model identifier; use a model available to your account |
+| `LLM_PROVIDER` | `google` (Gemini), `anthropic` (Claude), `openai` (GPT), or `openai-compatible` |
+| `LLM_MODEL` | Model identifier available to your account |
+| `LLM_API_KEY` | API credential for the selected provider |
+| `LLM_BASE_URL` | Optional endpoint override for OpenAI, Anthropic, and OpenAI-compatible services |
+| `LLM_STRUCTURED_OUTPUT_METHOD` | Optional LangChain structured-output method override (`json_schema` or `function_calling`) |
 | `MAX_INPUT_BYTES` | Conservative UTF-8 byte limit for messages plus provider schema, not a token count |
 | `MAX_OUTPUT_TOKENS` | Maximum model output tokens per request |
 
-The model is configurable because availability and free-tier quotas vary. Never commit `.env` or include it in a submission archive. The supplied Docker ignore rules exclude it from the image build context.
+Use the provider's corresponding model name and API key. `openai-compatible` works with services that expose an OpenAI-compatible chat-completions API; set both `LLM_BASE_URL` and `LLM_MODEL` for these services. `antigravity` is accepted as an alias for `openai-compatible`. Existing Gemini `.env` files using `GOOGLE_API_KEY` and `GEMINI_MODEL` continue to work when `LLM_PROVIDER` is unset. Never commit `.env` or include it in a submission archive. The supplied Docker ignore rules exclude it from the image build context.
 
 ### Step 3 — Build the Docker image
 
@@ -122,7 +125,7 @@ A successful response contains `READY`. This verifies basic model connectivity, 
 docker run --rm document-to-c4-agent-v4 python -m pytest -v
 ```
 
-The supplied V4 suite contains 15 offline tests and does not require an API key.
+The offline test suite does not require an API key.
 
 ### Step 6 — Run both agents
 
@@ -184,7 +187,7 @@ Configure `.env` first as described above. If enterprise application control blo
 
 The agent receives the architecture and standards documents, the input review requirements and the assessment schema. The loader splits documents into heading-based sections with identifiers such as `S2: 1. Overview`. Python then builds an evidence catalog from non-empty source lines, assigning IDs such as `A0001` and `B0042`.
 
-Gemini extracts atomic facts across system overview, components, technologies, integrations, data flows and security. It selects evidence IDs instead of rewriting source excerpts. Python resolves those IDs back to the original document location and text before validation. Explicit directed relationships carry source and target names; other facts use null endpoints.
+The configured model extracts atomic facts across system overview, components, technologies, integrations, data flows and security. It selects evidence IDs instead of rewriting source excerpts. Python resolves those IDs back to the original document location and text before validation. Explicit directed relationships carry source and target names; other facts use null endpoints.
 
 The output, `input_assessment.json`, contains:
 
@@ -208,8 +211,8 @@ Agent 2 consumes the validated assessment and the original documents held in gra
 
 The review is split into two stages:
 
-1. **Architecture and diagram analysis:** Gemini summarizes the architecture, describes key flows and selects diagram nodes from names found in Agent 1 facts. Python assigns unique node IDs and constructs relationships only when both selected endpoints match an explicit directed fact.
-2. **Standards assessment:** Python catalogs the supplied standards and groups them into batches of five. Gemini evaluates each required standard independently. Python merges the findings and attaches the original standard location and excerpt. The sample has 22 standards, so a successful Agent 2 attempt uses one design request and five standards requests.
+1. **Architecture and diagram analysis:** The configured model summarizes the architecture, describes key flows and selects diagram nodes from names found in Agent 1 facts. Python assigns unique node IDs and constructs relationships only when both selected endpoints match an explicit directed fact.
+2. **Standards assessment:** Python catalogs the supplied standards and groups them into batches of five. The configured model evaluates each required standard independently. Python merges the findings and attaches the original standard location and excerpt. The sample has 22 standards, so a successful Agent 2 attempt uses one design request and five standards requests.
 
 Each standard is assigned one of these statuses:
 
@@ -260,7 +263,7 @@ document-to-c4-agent/
 │   ├── run.py                   # Combined CLI and output publication
 │   ├── documents.py             # UTF-8 document loader
 │   ├── evidence.py              # Source catalog and evidence resolution
-│   ├── llm_factory.py           # Gemini configuration and structured output
+│   ├── llm_factory.py           # Provider configuration and structured output
 │   ├── agent.py                 # Agent 1 implementation
 │   ├── graph.py                 # Standalone Agent 1 workflow
 │   ├── validation.py            # Assessment validation
@@ -289,8 +292,8 @@ For a code walkthrough, start with `app/run.py`, follow the graph in `pipeline.p
 | `main.py: main()` | Runs Agent 1 independently and writes the validated JSON using a temporary file |
 | `documents.py: load_document()` | Rejects empty or unsupported files and creates stable heading-based sections for a given input |
 | `evidence.py: catalog(), hydrate_assessment()` | Builds source-line IDs and restores original evidence selected by the model |
-| `llm_factory.py: get_llm()` | Configures Gemini with environment variables, temperature zero, a 180-second timeout and no provider-level retries |
-| `llm_factory.py: provider_schema(), structured_output(), invoke_structured()` | Adapts local schema references for Gemini, requests JSON-schema output and checks parsing errors |
+| `llm_factory.py: get_llm()` | Configures the selected provider with environment variables, temperature zero, a 180-second timeout and no provider-level retries |
+| `llm_factory.py: provider_schema(), structured_output(), invoke_structured()` | Adapts schemas, requests provider-compatible structured output and checks parsing errors |
 | `llm_factory.py: check_budget(), safe_error()` | Checks conservative request size and limits exception detail exposed in logs |
 | `agent.py: build_reviewer()` | Builds Agent 1 prompt and callable, including evidence catalog and prior validation errors |
 | `validation.py: validate_assessment()` | Enforces assessment schema and cross-record/source integrity rules |
@@ -309,13 +312,14 @@ The offline test suite covers the following areas:
 | --- | --- |
 | `test_validation.py` | Valid assessment, fabricated evidence, duplicate facts, document loading and invalid questions |
 | `test_provider_schema.py` | Provider schema conversion |
+| `test_llm_factory.py` | Provider selection, legacy Gemini configuration and structured-output method |
 | `test_structured_response.py` | Structured response parsing and error handling |
 | `test_evidence.py` | Evidence hydration and invalid evidence references |
 | `test_review_assembly.py` | Sample standards coverage, deterministic relationship IDs and section fallback |
 
 The combined workflow stages generated files in a temporary directory and publishes them only after validation and any enabled rendering checks pass. A validation failure returns exit code 1 and does not publish new files. Existing outputs are not automatically deleted; use a fresh output directory when comparing runs. Publication of the four files is not a transactional operation across filesystem failures.
 
-The user has successfully executed both agents with Gemini in Docker. Offline tests do not establish semantic accuracy or completeness, and successful generation is not proof of Mermaid rendering unless that check was enabled.
+The original workflow was verified with Gemini in Docker. Offline tests do not establish semantic accuracy or completeness, and successful generation is not proof of Mermaid rendering unless that check was enabled.
 
 ## 9. Troubleshooting
 
@@ -323,7 +327,7 @@ The user has successfully executed both agents with Gemini in Docker. Offline te
 | --- | --- |
 | Docker engine unavailable | Start Docker Desktop and check `docker info`. |
 | `ormsgpack` DLL blocked by application control | Use an approved Linux container or ask IT to approve the dependency. |
-| Missing API key or model | Check `.env` exists and both required variables are configured; do not print the key. |
+| Missing API key or model | Check `.env` contains `LLM_PROVIDER`, `LLM_MODEL` and `LLM_API_KEY` for the selected provider; do not print the key. |
 | HTTP 404 | Confirm the configured model is available to your API account. |
 | HTTP 429 / 503 | Check quota or service availability and retry later. Avoid repeatedly consuming free-tier quota. |
 | Evidence validation failure | Inspect the attempt log and source document; verify evidence catalog selection and source text. Do not disable validation. |
@@ -341,7 +345,7 @@ The key design decision is to use the LLM for interpretation and reasoning while
 - Evidence validation confirms that excerpts exist in the source; it does not prove that the excerpt logically supports every generated claim. Extraction completeness and recommendations require human review.
 - Markdown and plain text are supported. PDF/DOCX ingestion, OCR, RAG and vector search are outside the current implementation.
 - The application processes documents in memory and rejects oversized requests rather than silently truncating them. Agent 2 standards batching does not remove the per-request context limit.
-- The prompts treat documents as untrusted data. This mitigates but does not eliminate prompt injection. Use only documents approved for processing by the external Gemini API.
+- The prompts treat documents as untrusted data. This mitigates but does not eliminate prompt injection. Use only documents approved for processing by the selected external model API.
 - API keys are supplied through environment variables; application diagnostics avoid dumping raw model responses. Review provider logging and organizational data policies before processing sensitive material.
 - Model responses may vary even at temperature zero. Dependency ranges are specified rather than a fully pinned lockfile; exact reproducibility would require locking versions.
 - Retries are bounded, but there is no persistent checkpointing, exponential backoff, distributed execution or production monitoring in this assessment implementation.

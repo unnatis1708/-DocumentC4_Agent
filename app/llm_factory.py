@@ -3,21 +3,82 @@ import os
 from dotenv import load_dotenv
 
 
+def _provider():
+    name = os.getenv('LLM_PROVIDER', 'google').strip().lower()
+    aliases = {
+        'gemini': 'google',
+        'claude': 'anthropic',
+        'gpt': 'openai',
+        'custom': 'openai-compatible',
+        'antigravity': 'openai-compatible',
+    }
+    return aliases.get(name, name)
+
+
+def _setting(primary, *fallbacks):
+    for name in (primary,) + fallbacks:
+        value = os.getenv(name)
+        if value:
+            return value
+    return None
+
+
 def get_llm():
-    from langchain_google_genai import ChatGoogleGenerativeAI
     load_dotenv()
-    key = os.getenv('GOOGLE_API_KEY')
+    provider = _provider()
+    providers = {
+        'google': ('GEMINI_MODEL', 'GOOGLE_API_KEY'),
+        'openai': ('OPENAI_MODEL', 'OPENAI_API_KEY'),
+        'anthropic': ('ANTHROPIC_MODEL', 'ANTHROPIC_API_KEY'),
+        'openai-compatible': ('ANTIGRAVITY_MODEL', 'ANTIGRAVITY_API_KEY'),
+    }
+    if provider not in providers:
+        raise ValueError(
+            'Unsupported LLM_PROVIDER; use google, openai, anthropic, '
+            'or openai-compatible'
+        )
+    model_setting, key_setting = providers[provider]
+    model = _setting('LLM_MODEL', model_setting)
+    if not model:
+        raise ValueError(f'Set LLM_MODEL for the {provider} provider')
+    key = _setting('LLM_API_KEY', key_setting)
     if not key:
-        raise ValueError('Set GOOGLE_API_KEY in .env')
-    return ChatGoogleGenerativeAI(
-        model=os.environ['GEMINI_MODEL'],
-        google_api_key=key, vertexai=False, temperature=0,
-        max_tokens=int(os.getenv('MAX_OUTPUT_TOKENS', '16384')),
-        max_retries=0, timeout=180)
+        raise ValueError(f'Set LLM_API_KEY for the {provider} provider')
+    max_tokens = int(os.getenv('MAX_OUTPUT_TOKENS', '16384'))
+    base_url_setting = {
+        'openai': 'OPENAI_BASE_URL',
+        'anthropic': 'ANTHROPIC_BASE_URL',
+        'openai-compatible': 'ANTIGRAVITY_BASE_URL',
+    }.get(provider, 'OPENAI_BASE_URL')
+    base_url = _setting('LLM_BASE_URL', base_url_setting)
+
+    if provider == 'google':
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        return ChatGoogleGenerativeAI(
+            model=model, google_api_key=key, vertexai=False, temperature=0,
+            max_tokens=max_tokens, max_retries=0, timeout=180)
+    if provider == 'anthropic':
+        from langchain_anthropic import ChatAnthropic
+        options = {
+            'model': model, 'api_key': key, 'temperature': 0,
+            'max_tokens': max_tokens, 'max_retries': 0, 'timeout': 180,
+        }
+        if base_url:
+            options['base_url'] = base_url
+        return ChatAnthropic(**options)
+
+    from langchain_openai import ChatOpenAI
+    options = {
+        'model': model, 'api_key': key, 'temperature': 0,
+        'max_tokens': max_tokens, 'max_retries': 0, 'timeout': 180,
+    }
+    if base_url:
+        options['base_url'] = base_url
+    return ChatOpenAI(**options)
 
 
 def provider_schema(schema):
-    # Inline local references and remove constraints not needed by Gemini.
+    # Inline local references and remove constraints handled by local validation.
     # The original schema remains authoritative for local validation.
     def visit(node):
         if isinstance(node, list):
@@ -35,7 +96,13 @@ def provider_schema(schema):
 
 
 def structured_output(model, schema):
-    return model.with_structured_output(provider_schema(schema), method='json_schema', include_raw=True)
+    method = os.getenv('LLM_STRUCTURED_OUTPUT_METHOD')
+    if not method:
+        method = 'function_calling' if _provider() in {
+            'anthropic', 'openai-compatible', 'custom', 'antigravity'
+        } else 'json_schema'
+    return model.with_structured_output(
+        provider_schema(schema), method=method, include_raw=True)
 
 
 def invoke_structured(structured, messages):
