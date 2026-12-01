@@ -126,6 +126,7 @@ docker run --rm document-to-c4-agent-v4 python -m pytest -v
 ```
 
 The offline test suite does not require an API key.
+GitHub Actions runs the same test suite and compiles the Python sources on every push and pull request. CI does not require provider credentials.
 
 ### Step 6 — Run both agents
 
