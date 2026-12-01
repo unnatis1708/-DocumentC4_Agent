@@ -1,39 +1,81 @@
 """Resolve model-selected source line IDs to exact original text."""
+
 import re
 
 
+## Create IDs for each non-empty line in the input documents.
 def catalog(documents):
-    entries = {}
+    evidence_entries = {}
+
     for document_id, sections in documents.items():
-        prefix = 'A' if document_id == 'architecture' else 'B'
-        for location, section in sections.items():
-            for line in section.splitlines():
-                if line.strip():
-                    key = f'{prefix}{len(entries)+1:04d}'
-                    entries[key] = dict(document_id=document_id, location=location, excerpt=line)
-    return entries
+        document_prefix = 'A' if document_id == 'architecture' else 'B'
+        for location, section_text in sections.items():
+            for source_line in section_text.splitlines():
+                if source_line.strip():
+                    evidence_id = (
+                        f'{document_prefix}{len(evidence_entries) + 1:04d}'
+                    )
+                    evidence_entries[evidence_id] = {
+                        'document_id': document_id,
+                        'location': location,
+                        'excerpt': source_line,
+                    }
+
+    return evidence_entries
 
 
+## Replace selected assessment IDs with their original source text.
 def hydrate_assessment(data, entries):
-    for row in data.get('extracted_facts', []) + data.get('missing_details', []):
-        for ev in row.get('evidence', []):
-            selected = entries.get(ev.get('excerpt'))
-            if selected and selected['document_id'] == ev.get('document_id'):
-                ev.update(selected)
+    evidence_entries = entries
+    records = (
+        data.get('extracted_facts', [])
+        + data.get('missing_details', [])
+    )
+
+    for record in records:
+        for evidence_reference in record.get('evidence', []):
+            source_entry = evidence_entries.get(
+                evidence_reference.get('excerpt'))
+            if (
+                source_entry
+                and source_entry['document_id']
+                == evidence_reference.get('document_id')
+            ):
+                evidence_reference.update(source_entry)
+
     return data
 
 
+## Restore the original text and location for each reviewed standard.
 def hydrate_standards(data, entries):
-    for row in data.get('findings', []):
-        selected = entries.get(row.get('standard_excerpt'))
-        if selected and selected['document_id'] == 'standards':
-            row['standard_location'] = selected['location']
-            row['standard_excerpt'] = selected['excerpt']
+    evidence_entries = entries
+
+    for finding in data.get('findings', []):
+        source_entry = evidence_entries.get(
+            finding.get('standard_excerpt'))
+        if source_entry and source_entry['document_id'] == 'standards':
+            finding['standard_location'] = source_entry['location']
+            finding['standard_excerpt'] = source_entry['excerpt']
+
         # A unique explicit BP identifier is a deterministic source locator.
-        sid = row.get('standard_id', '')
-        if re.fullmatch(r'BP-\d+', sid):
-            matches = [e for e in entries.values() if e['document_id'] == 'standards' and re.match(r'^\s*\|\s*'+re.escape(sid)+r'\s*\|', e['excerpt'])]
-            if len(matches) == 1:
-                row['standard_location'] = matches[0]['location']
-                row['standard_excerpt'] = matches[0]['excerpt']
+        standard_id = finding.get('standard_id', '')
+        if re.fullmatch(r'BP-\d+', standard_id):
+            matching_entries = [
+                evidence_entry
+                for evidence_entry in evidence_entries.values()
+                if (
+                    evidence_entry['document_id'] == 'standards'
+                    and re.match(
+                        r'^\s*\|\s*'
+                        + re.escape(standard_id)
+                        + r'\s*\|',
+                        evidence_entry['excerpt'],
+                    )
+                )
+            ]
+            if len(matching_entries) == 1:
+                source_entry = matching_entries[0]
+                finding['standard_location'] = source_entry['location']
+                finding['standard_excerpt'] = source_entry['excerpt']
+
     return data
