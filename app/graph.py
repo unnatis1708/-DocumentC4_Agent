@@ -1,10 +1,17 @@
+## Purpose: Run input review, validation, and bounded retries.
 import logging
-from .llm_factory import safe_error
-logger = logging.getLogger(__name__)
 from typing import TypedDict
-from langgraph.graph import StateGraph, START, END
+
+from langgraph.graph import END, START, StateGraph
+
+from .llm_factory import safe_error
 from .validation import validate_assessment
 
+
+logger = logging.getLogger(__name__)
+
+
+## Data passed between review and validation steps.
 class ReviewState(TypedDict, total=False):
     documents: dict
     metadata: dict
@@ -14,26 +21,61 @@ class ReviewState(TypedDict, total=False):
 
 
 def build_graph(reviewer, schema, max_attempts=3):
+    ## Ask the model for an assessment and record any execution errors.
     def review(state):
-        attempts = state.get('attempts',0)+1
+        attempt_number = state.get('attempts', 0) + 1
         try:
-            result = reviewer(state)
-            if not isinstance(result, dict):
+            assessment = reviewer(state)
+            if not isinstance(assessment, dict):
                 raise ValueError('Expected structured object')
-            result['metadata'] = state['metadata']
-            return {'assessment':result,'attempts':attempts,'errors':[]}
+            assessment['metadata'] = state['metadata']
+            return {
+                'assessment': assessment,
+                'attempts': attempt_number,
+                'errors': [],
+            }
         except Exception as exc:
-            return {'assessment':{},'attempts':attempts,'errors':[safe_error(exc)]}
+            return {
+                'assessment': {},
+                'attempts': attempt_number,
+                'errors': [safe_error(exc)],
+            }
+
+    ## Check the assessment against its schema and source documents.
     def validate(state):
-        errors = state['errors'] or validate_assessment(state['assessment'],schema,state['documents'])
-        logger.info('Agent 1 attempt %s: %s', state['attempts'], errors or 'validated')
-        return {'errors':errors}
-    def route(state):
-        return 'review' if state['errors'] and state['attempts'] < max_attempts else END
-    graph = StateGraph(ReviewState)
-    graph.add_node('review',review)
-    graph.add_node('validate',validate)
-    graph.add_edge(START,'review')
-    graph.add_edge('review','validate')
-    graph.add_conditional_edges('validate',route,{'review':'review',END:END})
-    return graph.compile()
+        validation_errors = state['errors'] or validate_assessment(
+            state['assessment'],
+            schema,
+            state['documents'],
+        )
+        logger.info(
+            'Agent 1 attempt %s: %s',
+            state['attempts'],
+            validation_errors or 'validated',
+        )
+        return {'errors': validation_errors}
+
+    ## Retry the review only when errors remain and attempts are available.
+    def route_after_validation(state):
+        should_retry = (
+            bool(state['errors'])
+            and state['attempts'] < max_attempts
+        )
+        return 'review' if should_retry else END
+
+    ## Connect the steps and compile them into a runnable workflow.
+    workflow_graph = StateGraph(ReviewState)
+    workflow_graph.add_node('review', review)
+    workflow_graph.add_node('validate', validate)
+    workflow_graph.add_edge(START, 'review')
+    workflow_graph.add_edge('review', 'validate')
+    workflow_graph.add_conditional_edges(
+        'validate',
+        route_after_validation,
+        {
+            'review': 'review',
+            END: END,
+        },
+    )
+
+    return workflow_graph.compile()
